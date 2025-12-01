@@ -1,0 +1,345 @@
+import React, { useState, useEffect, useCallback } from 'react';
+
+const BOARD_WIDTH = 10;
+const BOARD_HEIGHT = 20;
+const CELL_SIZE = 30;
+
+const SHAPES = {
+  I: [[1, 1, 1, 1]],
+  O: [[1, 1], [1, 1]],
+  T: [[0, 1, 0], [1, 1, 1]],
+  S: [[0, 1, 1], [1, 1, 0]],
+  Z: [[1, 1, 0], [0, 1, 1]],
+  J: [[1, 0, 0], [1, 1, 1]],
+  L: [[0, 0, 1], [1, 1, 1]]
+};
+
+const COLORS = {
+  I: '#00f0f0',
+  O: '#f0f000',
+  T: '#a000f0',
+  S: '#00f000',
+  Z: '#f00000',
+  J: '#0000f0',
+  L: '#f0a000'
+};
+
+const createEmptyBoard = () => 
+  Array.from({ length: BOARD_HEIGHT }, () => Array(BOARD_WIDTH).fill(0));
+
+const TetrisGame = () => {
+  const [board, setBoard] = useState(createEmptyBoard());
+  const [currentPiece, setCurrentPiece] = useState(null);
+  const [position, setPosition] = useState({ x: 0, y: 0 });
+  const [score, setScore] = useState(0);
+  const [gameOver, setGameOver] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [level, setLevel] = useState(1);
+  const [lines, setLines] = useState(0);
+
+  const getRandomPiece = () => {
+    const shapes = Object.keys(SHAPES);
+    const randomShape = shapes[Math.floor(Math.random() * shapes.length)];
+    return {
+      shape: SHAPES[randomShape],
+      type: randomShape
+    };
+  };
+
+  const checkCollision = useCallback((piece, pos, boardState = board) => {
+    for (let y = 0; y < piece.shape.length; y++) {
+      for (let x = 0; x < piece.shape[y].length; x++) {
+        if (piece.shape[y][x]) {
+          const newX = pos.x + x;
+          const newY = pos.y + y;
+          
+          if (newX < 0 || newX >= BOARD_WIDTH || newY >= BOARD_HEIGHT) {
+            return true;
+          }
+          
+          if (newY >= 0 && boardState[newY][newX]) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }, [board]);
+
+  const mergePiece = useCallback(() => {
+    const newBoard = board.map(row => [...row]);
+    
+    currentPiece.shape.forEach((row, y) => {
+      row.forEach((cell, x) => {
+        if (cell) {
+          const boardY = position.y + y;
+          const boardX = position.x + x;
+          if (boardY >= 0) {
+            newBoard[boardY][boardX] = currentPiece.type;
+          }
+        }
+      });
+    });
+    
+    return newBoard;
+  }, [board, currentPiece, position]);
+
+  const clearLines = useCallback((boardState) => {
+    let linesCleared = 0;
+    const newBoard = boardState.filter(row => {
+      if (row.every(cell => cell !== 0)) {
+        linesCleared++;
+        return false;
+      }
+      return true;
+    });
+    
+    while (newBoard.length < BOARD_HEIGHT) {
+      newBoard.unshift(Array(BOARD_WIDTH).fill(0));
+    }
+    
+    if (linesCleared > 0) {
+      setLines(prev => prev + linesCleared);
+      setScore(prev => prev + linesCleared * 100 * level);
+      setLevel(Math.floor((lines + linesCleared) / 10) + 1);
+    }
+    
+    return newBoard;
+  }, [level, lines]);
+
+  const spawnNewPiece = useCallback(() => {
+    const piece = getRandomPiece();
+    const startX = Math.floor(BOARD_WIDTH / 2) - Math.floor(piece.shape[0].length / 2);
+    const startPos = { x: startX, y: 0 };
+    
+    if (checkCollision(piece, startPos)) {
+      setGameOver(true);
+      return;
+    }
+    
+    setCurrentPiece(piece);
+    setPosition(startPos);
+  }, [checkCollision]);
+
+  const movePiece = useCallback((dx, dy) => {
+    if (!currentPiece || gameOver || isPaused) return false;
+    
+    const newPos = { x: position.x + dx, y: position.y + dy };
+    
+    if (!checkCollision(currentPiece, newPos)) {
+      setPosition(newPos);
+      return true;
+    }
+    
+    if (dy > 0) {
+      const newBoard = mergePiece();
+      const clearedBoard = clearLines(newBoard);
+      setBoard(clearedBoard);
+      spawnNewPiece();
+    }
+    
+    return false;
+  }, [currentPiece, position, gameOver, isPaused, checkCollision, mergePiece, clearLines, spawnNewPiece]);
+
+  const rotatePiece = useCallback(() => {
+    if (!currentPiece || gameOver || isPaused) return;
+    
+    const rotated = currentPiece.shape[0].map((_, i) =>
+      currentPiece.shape.map(row => row[i]).reverse()
+    );
+    
+    const rotatedPiece = { ...currentPiece, shape: rotated };
+    
+    if (!checkCollision(rotatedPiece, position)) {
+      setCurrentPiece(rotatedPiece);
+    }
+  }, [currentPiece, position, gameOver, isPaused, checkCollision]);
+
+  const hardDrop = useCallback(() => {
+    if (!currentPiece || gameOver || isPaused) return;
+    
+    let newY = position.y;
+    while (!checkCollision(currentPiece, { x: position.x, y: newY + 1 })) {
+      newY++;
+    }
+    
+    setPosition({ x: position.x, y: newY });
+    const newBoard = mergePiece();
+    const clearedBoard = clearLines(newBoard);
+    setBoard(clearedBoard);
+    spawnNewPiece();
+    setScore(prev => prev + (newY - position.y) * 2);
+  }, [currentPiece, position, gameOver, isPaused, checkCollision, mergePiece, clearLines, spawnNewPiece]);
+
+  useEffect(() => {
+    if (!currentPiece && !gameOver) {
+      spawnNewPiece();
+    }
+  }, [currentPiece, gameOver, spawnNewPiece]);
+
+  useEffect(() => {
+    if (gameOver || isPaused) return;
+    
+    const dropInterval = setInterval(() => {
+      movePiece(0, 1);
+    }, Math.max(100, 1000 - (level - 1) * 100));
+    
+    return () => clearInterval(dropInterval);
+  }, [movePiece, gameOver, isPaused, level]);
+
+  useEffect(() => {
+    const handleKeyPress = (e) => {
+      if (gameOver) return;
+      
+      switch (e.key) {
+        case 'ArrowLeft':
+          e.preventDefault();
+          movePiece(-1, 0);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          movePiece(1, 0);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          movePiece(0, 1);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          rotatePiece();
+          break;
+        case ' ':
+          e.preventDefault();
+          hardDrop();
+          break;
+        case 'p':
+        case 'P':
+          setIsPaused(prev => !prev);
+          break;
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyPress);
+    return () => window.removeEventListener('keydown', handleKeyPress);
+  }, [movePiece, rotatePiece, hardDrop, gameOver]);
+
+  const renderBoard = () => {
+    const displayBoard = board.map(row => [...row]);
+    
+    if (currentPiece) {
+      currentPiece.shape.forEach((row, y) => {
+        row.forEach((cell, x) => {
+          if (cell) {
+            const boardY = position.y + y;
+            const boardX = position.x + x;
+            if (boardY >= 0 && boardY < BOARD_HEIGHT && boardX >= 0 && boardX < BOARD_WIDTH) {
+              displayBoard[boardY][boardX] = currentPiece.type;
+            }
+          }
+        });
+      });
+    }
+    
+    return displayBoard;
+  };
+
+  const resetGame = () => {
+    setBoard(createEmptyBoard());
+    setCurrentPiece(null);
+    setPosition({ x: 0, y: 0 });
+    setScore(0);
+    setGameOver(false);
+    setIsPaused(false);
+    setLevel(1);
+    setLines(0);
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-purple-900 to-indigo-900 p-4">
+      <h1 className="text-5xl font-bold text-white mb-6">TETRIS</h1>
+      
+      <div className="flex gap-8">
+        <div className="bg-gray-900 p-4 rounded-lg shadow-2xl">
+          <div 
+            className="grid gap-0 bg-black border-4 border-gray-700"
+            style={{
+              gridTemplateColumns: `repeat(${BOARD_WIDTH}, ${CELL_SIZE}px)`,
+              gridTemplateRows: `repeat(${BOARD_HEIGHT}, ${CELL_SIZE}px)`
+            }}
+          >
+            {renderBoard().map((row, y) =>
+              row.map((cell, x) => (
+                <div
+                  key={`${y}-${x}`}
+                  className="border border-gray-800"
+                  style={{
+                    width: CELL_SIZE,
+                    height: CELL_SIZE,
+                    backgroundColor: cell ? COLORS[cell] : '#111',
+                    boxShadow: cell ? 'inset 2px 2px 4px rgba(255,255,255,0.3), inset -2px -2px 4px rgba(0,0,0,0.3)' : 'none'
+                  }}
+                />
+              ))
+            )}
+          </div>
+        </div>
+        
+        <div className="flex flex-col gap-4">
+          <div className="bg-gray-900 p-6 rounded-lg text-white min-w-[200px]">
+            <h2 className="text-2xl font-bold mb-4">Stats</h2>
+            <div className="space-y-2">
+              <p className="text-lg">Score: <span className="font-bold text-yellow-400">{score}</span></p>
+              <p className="text-lg">Level: <span className="font-bold text-green-400">{level}</span></p>
+              <p className="text-lg">Lines: <span className="font-bold text-blue-400">{lines}</span></p>
+            </div>
+          </div>
+          
+          <div className="bg-gray-900 p-6 rounded-lg text-white">
+            <h2 className="text-xl font-bold mb-3">Controls</h2>
+            <div className="space-y-1 text-sm">
+              <p>← → : Move</p>
+              <p>↑ : Rotate</p>
+              <p>↓ : Soft Drop</p>
+              <p>Space : Hard Drop</p>
+              <p>P : Pause</p>
+            </div>
+          </div>
+          
+          <button
+            onClick={resetGame}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition"
+          >
+            New Game
+          </button>
+        </div>
+      </div>
+      
+      {gameOver && (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center">
+          <div className="bg-gray-900 p-8 rounded-lg text-white text-center">
+            <h2 className="text-4xl font-bold mb-4">Game Over!</h2>
+            <p className="text-2xl mb-2">Final Score: {score}</p>
+            <p className="text-xl mb-6">Level: {level}</p>
+            <button
+              onClick={resetGame}
+              className="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition"
+            >
+              Play Again
+            </button>
+          </div>
+        </div>
+      )}
+      
+      {isPaused && !gameOver && (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center">
+          <div className="bg-gray-900 p-8 rounded-lg text-white text-center">
+            <h2 className="text-4xl font-bold">PAUSED</h2>
+            <p className="mt-4">Press P to resume</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default TetrisGame;
